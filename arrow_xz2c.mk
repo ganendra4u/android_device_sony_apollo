@@ -8,9 +8,9 @@
 $(call inherit-product, device/sony/xz2c/device.mk)
 
 # Inherit some common Lineage stuff.
-$(call inherit-product, vendor/lineage/config/common_full_phone.mk)
+$(call inherit-product, vendor/arrow/config/common.mk)
 
-PRODUCT_NAME := lineage_xz2c
+PRODUCT_NAME := arrow_xz2c
 PRODUCT_DEVICE := xz2c
 PRODUCT_MANUFACTURER := Sony
 PRODUCT_BRAND := Sony
@@ -24,3 +24,8 @@ PRODUCT_BUILD_PROP_OVERRIDES += \
     PRIVATE_BUILD_DESC="H8324-user 10 52.1.A.3.49 052001A003004902006556692 release-keys"
 
 BUILD_FINGERPRINT := Sony/H8324/H8324:10/52.1.A.3.49/052001A003004902006556692:user/release-keys
+
+-include vendor/private/keys/keys.mk
+
+DEVICE_MAINTAINER := ganx0000
+DEVICE_MAINTAINER_LINK := t.me/ganx0000
