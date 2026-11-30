@@ -14,9 +14,9 @@
 # limitations under the License.
 
 PRODUCT_MAKEFILES := \
-    $(LOCAL_DIR)/lineage_xz2c_dcm.mk
+    $(LOCAL_DIR)/arrow_xz2c_dcm.mk
 
 COMMON_LUNCH_CHOICES := \
-    lineage_xz2c_dcm-user \
-    lineage_xz2c_dcm-userdebug \
-    lineage_xz2c_dcm-eng
+    arrow_xz2c_dcm-user \
+    arrow_xz2c_dcm-userdebug \
+    arrow_xz2c_dcm-eng

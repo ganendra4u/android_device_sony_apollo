@@ -15,3 +15,12 @@ ro.semc.version.sw=1311-5320
 ro.semc.version.sw_revision=52.1.A.3.49
 ro.semc.version.sw_type=user
 ro.semc.version.sw_variant=GLOBAL-A2
+
+# Hardware Description
+ro.ext.maintainer=Ganendra4Ever
+# ro.device.maintainer_link=t.me/ganx0000
+ro.ext.model=apollo | xz2c      
+ro.ext.processor=Snapdragon 845   
+ro.ext.battery=2870
+ro.ext.camera.front=5
+ro.ext.camera.rear=19
