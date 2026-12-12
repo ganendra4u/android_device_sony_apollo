@@ -1,0 +1,8 @@
+[
+  {
+    "repository": "ArrowOS-HK/android_vendor_lunaris_dolby",
+    "target_path": "vendor/lunaris/dolby",
+    "remote": "github",
+    "branch": "arrow-13.1_ext"
+  }
+]

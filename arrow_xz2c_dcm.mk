@@ -4,6 +4,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+# Dolby Atmos (must be set before inheriting the device and Arrow configuration)
+TARGET_USE_DOLBY := true
+
 # Inherit from xz2c device
 $(call inherit-product, device/sony/xz2c_dcm/device.mk)
 
