@@ -31,3 +31,5 @@ TARGET_VENDOR_PROP += $(DEVICE_PATH)/vendor.prop
 
 # Inherit from the proprietary version
 -include vendor/sony/xz2c_dcm/BoardConfigVendor.mk
+
+TARGET_OTA_ASSERT_DEVICE := apollo,xz2c
