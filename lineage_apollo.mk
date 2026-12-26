@@ -4,9 +4,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-TARGET_USES_PICO_GAPPS = true
-TARGET_INCLUDE_GRAMOPHONE = true
-
 # Inherit from apollo device
 $(call inherit-product, device/sony/apollo/device.mk)
 
