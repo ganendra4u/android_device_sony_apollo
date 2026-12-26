@@ -11,9 +11,9 @@ PixelOS selects `custom_apollo.mk` when its product configuration is present.
 The camera flag override in `compat/release` keeps CameraService enabled on
 the 4.9 Binder driver. SELinux defaults to enforcing in `tama-common`.
 
-The default build preserves the existing unencrypted userdata configuration.
-See [Apollo FBE v1](compat/fbe/README.md) before enabling encryption or flashing
-an update to a device that already uses FBE.
+All Apollo variants default to file-based encryption (FBE v1). Moving from
+plaintext userdata requires a clean install. Read [Apollo FBE v1](compat/fbe/README.md)
+for platform prerequisites, backup requirements and post-boot checks.
 
 It was announced in July 2019. Release date was August 2019.
 

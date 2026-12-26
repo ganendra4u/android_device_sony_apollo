@@ -21,9 +21,9 @@ DEVICE_MANIFEST_FILE += $(DEVICE_PATH)/manifest.xml
 # Partitions
 BOARD_USERDATAIMAGE_PARTITION_SIZE := 51448807424
 
-# Existing plaintext /data cannot be converted in place. Enable only for a
-# planned clean install and keep the same setting for all subsequent OTAs.
-APOLLO_ENABLE_FBE ?= false
+# Clean installs and subsequent OTAs use FBE. Existing plaintext /data
+# cannot be converted in place by switching the fstab policy.
+APOLLO_ENABLE_FBE ?= true
 ifeq ($(APOLLO_ENABLE_FBE),true)
     # Don't package an encrypted fstab with unmodified Android 17 userspace.
     $(foreach f,system/core/init/Android.bp system/core/init/init.cpp system/vold/Android.bp system/vold/KeyUtil.cpp,\

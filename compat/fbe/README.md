@@ -1,9 +1,10 @@
-# Apollo: optional file-based encryption for Linux 4.9
+# Apollo: file-based encryption for Linux 4.9
 
-**Keep `APOLLO_ENABLE_FBE` unset for the initial camera and SELinux test on
-plaintext userdata.** The default is `false` for every build variant. Switching
-the flag does not migrate existing data. Android sets policies on empty
-directories and may boot into recovery with a wipe prompt if this fails.
+**FBE v1 is enabled by default for `eng`, `userdebug` and `user`.** Leave
+`APOLLO_ENABLE_FBE` unset for clean installs and subsequent encrypted OTAs.
+Existing plaintext data cannot be migrated by changing the fstab. Android
+sets policies on empty directories and may boot into recovery with a wipe
+prompt if this fails.
 
 ## Restore the sources
 
@@ -22,22 +23,22 @@ bash device/sony/apollo/compat/fbe/platform.sh restore
 bash device/sony/apollo/compat/fbe/platform.sh check
 ```
 
-## Select a build configuration
+## Clean install from plaintext userdata
 
-Only opt in for a planned clean installation **after** verifying an off-device
-backup and a recovery plan. Allow for a full userdata format, including internal
-storage. OrangeFox R12.0 may be unable to decrypt Android 17 userdata even if
-the ROM boots. Keep the recovery ramdisk repack procedure unchanged. Do not let
-the installer strip `fileencryption` from the generated fstab.
+**Verify an off-device backup and recovery plan before flashing.** Plan for a
+full userdata format, which erases internal storage. OrangeFox R12.0 may be
+unable to decrypt Android 17 userdata even if the ROM boots. Keep the recovery
+ramdisk repack procedure unchanged. Do not let the installer strip
+`fileencryption` from the generated fstab.
 
 ```sh
-export APOLLO_ENABLE_FBE=true
+unset APOLLO_ENABLE_FBE
 bash device/sony/tama-common/patches/apply.sh apply
 ```
 
-Set this before lunch and keep it in the build environment for every subsequent
-update of an encrypted device. Use separate output directories for testing the
-two configurations. Never flash the plaintext configuration over encrypted data.
+The pre-build check is read-only. For a separate plaintext diagnostic build
+only, set `APOLLO_ENABLE_FBE=false` before lunch and use a separate output
+directory. Never flash a plaintext build over encrypted userdata.
 
 The Soong flag enables a session keyring inherited from init. Vold uses it only
 for raw v1 keys when the filesystem returns `ENOTTY` for the modern key ioctls.
