@@ -28,6 +28,10 @@ PRODUCT_AAPT_PREF_CONFIG := xxhdpi
 # Inherit from tama-common
 $(call inherit-product, device/sony/tama-common/common.mk)
 
+# The 4.9 Binder driver supports freezing, but not freeze notifications. Keep
+# CameraService and its regular availability and death callbacks enabled.
+PRODUCT_RELEASE_CONFIG_MAPS += device/sony/apollo/compat/release/release_config_map.textproto
+
 # Audio
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/audio/audio_platform_info.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_platform_info.xml \

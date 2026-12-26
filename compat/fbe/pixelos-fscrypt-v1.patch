@@ -1,0 +1,194 @@
+diff --git a/system/core/init/Android.bp b/system/core/init/Android.bp
+index 3851a0f8294bc32d8836c8341975513581b72f20..1da7674fd9149e7936da5b8bf83082e3e5a7ed3c 100644
+--- a/system/core/init/Android.bp
++++ b/system/core/init/Android.bp
+@@ -241,6 +241,10 @@ cc_defaults {
+         "spoof_first_api_level_32_defaults",
+     ],
+     srcs: init_common_sources + init_device_sources,
++    cflags: select(soong_config_variable("fscrypt", "legacy_session_keyring"), {
++        true: ["-DFSCRYPT_LEGACY_SESSION_KEYRING"],
++        default: [],
++    }),
+     export_include_dirs: ["."],
+     generated_sources: [
+         "apex-info-list",
+diff --git a/system/core/init/init.cpp b/system/core/init/init.cpp
+index d9e5174265b70956f7369012024437aa9a17d4b2..fdc129df01046f9094257484ac0f18663369ac84 100644
+--- a/system/core/init/init.cpp
++++ b/system/core/init/init.cpp
+@@ -31,6 +31,11 @@
+ #include <sys/utsname.h>
+ #include <unistd.h>
+
++#if defined(FSCRYPT_LEGACY_SESSION_KEYRING) && !defined(RECOVERY)
++#include <linux/keyctl.h>
++#include <sys/syscall.h>
++#endif
++
+ #include <condition_variable>
+ #include <filesystem>
+ #include <fstream>
+@@ -1123,6 +1128,24 @@ int SecondStageMain(int argc, char** argv) {
+                    << " to /proc/1/oom_score_adj: " << result.error();
+     }
+
++#if defined(FSCRYPT_LEGACY_SESSION_KEYRING) && !defined(RECOVERY)
++    // Linux 4.9 looks up fscrypt v1 keys in the caller's session keyring.
++    // Establish it before forking any services, including vold and zygote.
++    if constexpr (!IsMicrodroid()) {
++        const long session =
++                syscall(SYS_keyctl, KEYCTL_GET_KEYRING_ID, KEY_SPEC_SESSION_KEYRING, 1, 0, 0);
++        if (session < 0) {
++            PLOG(FATAL) << "Could not create the init session keyring";
++        }
++        if (syscall(SYS_keyctl, KEYCTL_SEARCH, session, "keyring", "fscrypt", 0) < 0) {
++            if (errno != ENOKEY ||
++                syscall(SYS_add_key, "keyring", "fscrypt", nullptr, 0, session) < 0) {
++                PLOG(FATAL) << "Could not prepare the fscrypt keyring";
++            }
++        }
++    }
++#endif
++
+     // Indicate that booting is in progress to background fw loaders, etc.
+     close(open("/dev/.booting", O_WRONLY | O_CREAT | O_CLOEXEC, 0000));
+
+diff --git a/system/vold/Android.bp b/system/vold/Android.bp
+index 5d96ea017bf8bd62b609450a21afaa78b3d5fb3a..c75097c8f8abcc256538d0d608c761b3d89059e0 100644
+--- a/system/vold/Android.bp
++++ b/system/vold/Android.bp
+@@ -114,6 +114,10 @@ vintf_fragment {
+ // Static library factored out to support testing
+ cc_library_static {
+     name: "libvold",
++    cflags: select(soong_config_variable("fscrypt", "legacy_session_keyring"), {
++        true: ["-DFSCRYPT_LEGACY_SESSION_KEYRING"],
++        default: [],
++    }),
+     defaults: [
+         "vold_default_flags",
+         "vold_default_libs",
+diff --git a/system/vold/FsCrypt.cpp b/system/vold/FsCrypt.cpp
+index 3cffcf0798940582483b5a07d31caf63570827c7..787b12b89817f011c1f89f2da43adc6a67e0b188 100644
+--- a/system/vold/FsCrypt.cpp
++++ b/system/vold/FsCrypt.cpp
+@@ -390,7 +390,8 @@ static bool get_volume_file_encryption_options(EncryptionOptions* options) {
+ }
+
+ bool is_metadata_wrapped_key_supported() {
+-    return GetEntryForMountPoint(&fstab_default, METADATA_MNT_POINT)->fs_mgr_flags.wrapped_key;
++    const auto* entry = GetEntryForMountPoint(&fstab_default, METADATA_MNT_POINT);
++    return entry != nullptr && entry->fs_mgr_flags.wrapped_key;
+ }
+
+ // Prepare a directory without assigning it an encryption policy.  The directory
+diff --git a/system/vold/KeyUtil.cpp b/system/vold/KeyUtil.cpp
+index 805776c95fdb05a91ac288f48667662a23295f46..05f615095ecc97f69c90fd8cbdbfe927000d4380 100644
+--- a/system/vold/KeyUtil.cpp
++++ b/system/vold/KeyUtil.cpp
+@@ -27,6 +27,12 @@
+ #include <openssl/sha.h>
+ #include <sys/ioctl.h>
+
++#ifdef FSCRYPT_LEGACY_SESSION_KEYRING
++#include <linux/keyctl.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++#endif
++
+ #include <android-base/file.h>
+ #include <android-base/logging.h>
+
+@@ -233,6 +239,66 @@ static std::string keyrefstring(const std::string& raw_ref) {
+     return o.str();
+ }
+
++#ifdef FSCRYPT_LEGACY_SESSION_KEYRING
++// The session and its fscrypt keyring belong to init. Never create a private
++// replacement in vold: other processes would be unable to find the keys.
++static long findFscryptKeyring() {
++    const long ring =
++            syscall(SYS_keyctl, KEYCTL_SEARCH, KEY_SPEC_SESSION_KEYRING, "keyring", "fscrypt", 0);
++    if (ring < 0) PLOG(ERROR) << "Failed to find init's fscrypt keyring";
++    return ring;
++}
++
++static bool installLegacyKey(const KeyBuffer& key, const std::string& raw_ref) {
++    if (key.size() != FSCRYPT_MAX_KEY_SIZE || raw_ref.size() != FSCRYPT_KEY_DESCRIPTOR_SIZE) {
++        LOG(ERROR) << "Invalid fscrypt v1 key or descriptor size";
++        return false;
++    }
++    const long ring = findFscryptKeyring();
++    if (ring < 0) return false;
++
++    // Both ext4 and f2fs in this kernel try the standard fscrypt: prefix first.
++    // KeyBuffer clears the complete UAPI payload on every return path.
++    KeyBuffer storage(sizeof(fscrypt_key), 0);
++    auto* payload = reinterpret_cast<fscrypt_key*>(storage.data());
++    static_assert(sizeof(payload->raw) == FSCRYPT_MAX_KEY_SIZE);
++    payload->size = key.size();
++    memcpy(payload->raw, key.data(), key.size());
++    const auto name = FSCRYPT_KEY_DESC_PREFIX + keyrefstring(raw_ref);
++    if (syscall(SYS_add_key, "logon", name.c_str(), payload, sizeof(*payload), ring) < 0) {
++        PLOG(ERROR) << "Failed to install fscrypt v1 key in session keyring";
++        return false;
++    }
++    return true;
++}
++
++static bool evictLegacyKey(const std::string& ref) {
++    const long ring = findFscryptKeyring();
++    if (ring < 0) return false;
++    const auto name = FSCRYPT_KEY_DESC_PREFIX + ref;
++    const long id = syscall(SYS_keyctl, KEYCTL_SEARCH, ring, "logon", name.c_str(), 0);
++    if (id < 0) {
++        if (errno != ENOKEY) {
++            PLOG(ERROR) << "Failed to look up fscrypt v1 key for eviction";
++            return false;
++        }
++    } else if (syscall(SYS_keyctl, KEYCTL_UNLINK, id, ring, 0, 0) < 0) {
++        PLOG(ERROR) << "Failed to unlink fscrypt v1 key";
++        return false;
++    }
++
++    // Unlinking does not clear cached inode keys on legacy kernels. Flush dirty
++    // inodes before dropping reclaimable dentries and inodes, even on retry.
++    sync();
++    android::base::unique_fd fd(open("/proc/sys/vm/drop_caches", O_WRONLY | O_CLOEXEC));
++    if (fd == -1 || !android::base::WriteStringToFd("2", fd)) {
++        PLOG(ERROR) << "Failed to drop inode caches after fscrypt v1 key eviction";
++        return false;
++    }
++    return true;
++}
++#endif
++
+ // Build a struct fscrypt_key_specifier for use in the key management ioctls.
+ static bool buildKeySpecifier(fscrypt_key_specifier* spec, const EncryptionPolicy& policy) {
+     switch (policy.options.version) {
+@@ -328,6 +394,11 @@ bool installKey(const std::string& mountpoint, const EncryptionOptions& options,
+     }
+
+     if (ioctl(fd, FS_IOC_ADD_ENCRYPTION_KEY, arg) != 0) {
++#ifdef FSCRYPT_LEGACY_SESSION_KEYRING
++        if (errno == ENOTTY && options.version == 1 && options.key_type == KeyType::kRaw) {
++            return installLegacyKey(key, policy->key_raw_ref);
++        }
++#endif
+         PLOG(ERROR) << "Failed to install fscrypt key to " << mountpoint;
+         return false;
+     }
+@@ -419,6 +490,12 @@ bool evictKey(const std::string& mountpoint, const EncryptionPolicy& policy) {
+     std::string ref = keyrefstring(policy.key_raw_ref);
+
+     if (ioctl(fd, FS_IOC_REMOVE_ENCRYPTION_KEY, &arg) != 0) {
++#ifdef FSCRYPT_LEGACY_SESSION_KEYRING
++        if (errno == ENOTTY && policy.options.version == 1 &&
++            policy.options.key_type == KeyType::kRaw) {
++            return evictLegacyKey(ref);
++        }
++#endif
+         PLOG(ERROR) << "Failed to evict fscrypt key with ref " << ref << " from " << mountpoint;
+         return false;
+     }

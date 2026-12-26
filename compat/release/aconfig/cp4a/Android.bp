@@ -1,0 +1,10 @@
+aconfig_value_set {
+    name: "aconfig_value_set-sony_apollo-cp4a",
+    values: ["aconfig-values-sony_apollo-cp4a-camera"],
+}
+
+aconfig_values {
+    name: "aconfig-values-sony_apollo-cp4a-camera",
+    package: "com.android.internal.camera.flags",
+    srcs: ["camera_freeze_aware_flag_values.textproto"],
+}
