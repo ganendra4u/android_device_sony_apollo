@@ -13,15 +13,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-ifneq ($(wildcard vendor/custom/config/common_full_phone.mk),)
-PRODUCT_MAKEFILES := \
-    $(LOCAL_DIR)/custom_apollo.mk
-
-COMMON_LUNCH_CHOICES := \
-    custom_apollo-user \
-    custom_apollo-userdebug \
-    custom_apollo-eng
-else
 PRODUCT_MAKEFILES := \
     $(LOCAL_DIR)/lineage_apollo.mk
 
@@ -29,4 +20,3 @@ COMMON_LUNCH_CHOICES := \
     lineage_apollo-user \
     lineage_apollo-userdebug \
     lineage_apollo-eng
-endif
