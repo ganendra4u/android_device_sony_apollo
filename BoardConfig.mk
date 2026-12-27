@@ -25,13 +25,20 @@ BOARD_USERDATAIMAGE_PARTITION_SIZE := 51448807424
 # cannot be converted in place by switching the fstab policy.
 APOLLO_ENABLE_FBE ?= true
 ifeq ($(APOLLO_ENABLE_FBE),true)
-    # Don't package an encrypted fstab with unmodified Android 17 userspace.
-    $(foreach f,system/core/init/Android.bp system/core/init/init.cpp system/vold/Android.bp system/vold/KeyUtil.cpp,\
-        $(if $(findstring FSCRYPT_LEGACY_SESSION_KEYRING,$(file <$(f))),,\
-            $(error Missing fscrypt v1 support in $(f). See device/sony/apollo/compat/fbe/README.md)))
-    ifeq ($(findstring entry != nullptr && entry->fs_mgr_flags.wrapped_key,$(file <system/vold/FsCrypt.cpp)),)
-        $(error Missing /metadata null check. See device/sony/apollo/compat/fbe/README.md)
+    # Prepare init and vold before Soong reads Android.bp. Only the early
+    # product pass may write; later passes verify the complete change.
+    _apollo_fbe_dir := $(DEVICE_PATH)/compat/fbe
+    _apollo_fbe_mode := $(if $(filter true,$(CALLED_PRE_PRODUCT_CONFIG)),restore,check)
+    $(KATI_shell_no_rerun python3 $(_apollo_fbe_dir)/prepare_fbe.py $(_apollo_fbe_mode) >/dev/null)
+    ifneq ($(.SHELLSTATUS),0)
+        $(error Apollo FBE v1 userspace is not ready. See $(_apollo_fbe_dir)/README.md)
     endif
+    # Invalidate cached product configuration after a full or partial sync.
+    $(KATI_extra_file_deps $(_apollo_fbe_dir)/prepare_fbe.py $(_apollo_fbe_dir)/pixelos-fscrypt-v1.patch \
+        system/core/init/Android.bp system/core/init/init.cpp \
+        system/vold/Android.bp system/vold/FsCrypt.cpp system/vold/KeyUtil.cpp)
+    _apollo_fbe_mode :=
+    _apollo_fbe_dir :=
     $(call soong_config_set_bool,fscrypt,legacy_session_keyring,true)
     TARGET_RECOVERY_FSTAB :=
     TARGET_RECOVERY_FSTAB_GENRULE := gen_tama_fstab_fbe_v1

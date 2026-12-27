@@ -6,20 +6,28 @@ Existing plaintext data cannot be migrated by changing the fstab. Android
 sets policies on empty directories and may boot into recovery with a wipe
 prompt if this fails.
 
-## Restore the sources
+## Automatic platform setup
 
-The backup in `pixelos-fscrypt-v1.patch` is relative to the Android checkout
-root. It contains only changes to these PixelOS Android 17 QPR2 revisions:
+Use the matching `lineage-24.2` Apollo and tama-common branches. After a fresh
+checkout or `repo sync`, select the Apollo product and build as usual. No
+manual patch command is needed. During early product configuration,
+`BoardConfig.mk` runs `prepare_fbe.py` before Soong reads the platform modules.
+It uses the bundled `pixelos-fscrypt-v1.patch`, tested on PixelOS Android 17 QPR2:
 
 - `PixelOS-AOSP/android_system_core` at `80305f011094c4cabf2e5a2df699b7089fad5bc2`
 - `PixelOS-AOSP/android_system_vold` at `3fca65869f37cde63883fba0b91fd4ec6b089023`
 
-Use the matching `lineage-24.2` device and tama-common branches. On a fresh
-checkout, restore once from the Android root. Repeating this is safe. If either
-project has diverged, inspect the differences before proceeding.
+The first configuration needs writable platform sources. Expect local changes
+to `system/core/init/{Android.bp,init.cpp}` and
+`system/vold/{Android.bp,FsCrypt.cpp,KeyUtil.cpp}`. Already prepared files
+stay untouched. A full or partial resync invalidates the configuration cache.
+The helper checks all pending changes together before applying them. If a
+hunk conflicts, review the reported source file and update the bundled patch
+for that platform revision. Later configuration passes only verify the result.
+
+Optional read-only verification after selecting Apollo:
 
 ```sh
-bash device/sony/apollo/compat/fbe/platform.sh restore
 bash device/sony/apollo/compat/fbe/platform.sh check
 ```
 
@@ -31,14 +39,9 @@ unable to decrypt Android 17 userdata even if the ROM boots. Keep the recovery
 ramdisk repack procedure unchanged. Do not let the installer strip
 `fileencryption` from the generated fstab.
 
-```sh
-unset APOLLO_ENABLE_FBE
-bash device/sony/tama-common/patches/apply.sh apply
-```
-
-The pre-build check is read-only. For a separate plaintext diagnostic build
-only, set `APOLLO_ENABLE_FBE=false` before lunch and use a separate output
-directory. Never flash a plaintext build over encrypted userdata.
+For a separate plaintext diagnostic build only, set `APOLLO_ENABLE_FBE=false`
+before lunch and use a separate output directory. This skips automatic FBE
+setup. Never flash a plaintext build over encrypted userdata.
 
 The Soong flag enables a session keyring inherited from init. Vold uses it only
 for raw v1 keys when the filesystem returns `ENOTTY` for the modern key ioctls.
