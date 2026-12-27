@@ -5,18 +5,6 @@ Device configuration for Sony Xperia XZ2 Compact
 
 The Sony Xperia XZ2 Compact (codenamed _"apollo"_) is a high-end smartphone from Sony.
 
-## Android 17 QPR2 (cp4a)
-
-PixelOS selects `custom_apollo.mk` when its product configuration is present.
-The camera flag override in `compat/release` keeps CameraService enabled on
-the 4.9 Binder driver. SELinux defaults to enforcing in `tama-common`.
-
-All Apollo variants default to file-based encryption (FBE v1). After a sync,
-select Apollo as usual. Early product configuration automatically prepares
-`system/core/init` and `system/vold` for Linux 4.9. Moving from plaintext
-userdata requires a clean install. See [Apollo FBE v1](compat/fbe/README.md)
-for compatibility, backup requirements and post-boot checks.
-
 It was announced in July 2019. Release date was August 2019.
 
 ## Device specifications
