@@ -3,7 +3,7 @@ index 3851a0f8294bc32d8836c8341975513581b72f20..1da7674fd9149e7936da5b8bf83082e3
 --- a/system/core/init/Android.bp
 +++ b/system/core/init/Android.bp
 @@ -241,6 +241,10 @@ cc_defaults {
-         "spoof_first_api_level_32_defaults",
+         "selinux_policy_version",
      ],
      srcs: init_common_sources + init_device_sources,
 +    cflags: select(soong_config_variable("fscrypt", "legacy_session_keyring"), {

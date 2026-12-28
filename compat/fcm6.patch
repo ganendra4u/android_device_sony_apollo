@@ -1,0 +1,59 @@
+diff --git a/compatibility_matrices/compatibility_matrix.6.xml b/compatibility_matrices/compatibility_matrix.6.xml
+--- a/compatibility_matrices/compatibility_matrix.6.xml
++++ b/compatibility_matrices/compatibility_matrix.6.xml
+@@ -76,15 +76,7 @@
+             <name>IOccupantAwareness</name>
+             <instance>default</instance>
+         </interface>
+     </hal>
+-    <hal format="hidl">
+-        <name>android.hardware.automotive.sv</name>
+-        <version>1.0</version>
+-        <interface>
+-            <name>ISurroundViewService</name>
+-            <instance>default</instance>
+-        </interface>
+-    </hal>
+     <hal format="hidl">
+         <name>android.hardware.automotive.vehicle</name>
+         <version>2.0</version>
+@@ -206,15 +198,7 @@
+             <name>IDrmFactory</name>
+             <regex-instance>.*</regex-instance>
+         </interface>
+     </hal>
+-    <hal format="hidl">
+-        <name>android.hardware.dumpstate</name>
+-        <version>1.1</version>
+-        <interface>
+-            <name>IDumpstateDevice</name>
+-            <instance>default</instance>
+-        </interface>
+-    </hal>
+     <hal format="hidl">
+         <name>android.hardware.gatekeeper</name>
+         <version>1.0</version>
+@@ -305,23 +289,7 @@
+             <name>IOemLock</name>
+             <instance>default</instance>
+         </interface>
+     </hal>
+-    <hal format="hidl">
+-        <name>android.hardware.ir</name>
+-        <version>1.0</version>
+-        <interface>
+-            <name>IConsumerIr</name>
+-            <instance>default</instance>
+-        </interface>
+-    </hal>
+-    <hal format="hidl">
+-        <name>android.hardware.input.classifier</name>
+-        <version>1.0</version>
+-        <interface>
+-            <name>IInputClassifier</name>
+-            <instance>default</instance>
+-        </interface>
+-    </hal>
+     <hal format="hidl">
+         <name>android.hardware.keymaster</name>
+         <version>3.0</version>

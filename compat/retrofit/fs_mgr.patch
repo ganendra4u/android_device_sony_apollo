@@ -1,0 +1,441 @@
+diff --git a/fs_mgr.cpp b/fs_mgr.cpp
+index 75f7fc6..3b945a8 100644
+--- a/fs_mgr.cpp
++++ b/fs_mgr.cpp
+@@ -2346,6 +2346,10 @@ bool fs_mgr_verity_is_check_at_most_once(const android::fs_mgr::FstabEntry& entr
+ }
+
+ std::string fs_mgr_get_super_partition_name() {
++    return fs_mgr_get_super_partition_name(-1);
++}
++
++std::string fs_mgr_get_super_partition_name(int slot) {
+ #ifndef MICRODROID
+     // Devices upgrading to dynamic partitions are allowed to specify a super
+     // partition name. This includes cuttlefish, which is a non-A/B device.
+@@ -2354,10 +2358,17 @@ std::string fs_mgr_get_super_partition_name() {
+         return super_partition;
+     }
+     if (fs_mgr_get_boot_config("super_partition", &super_partition)) {
++        std::string retrofit;
++        if (fs_mgr_get_boot_config("dynamic_partitions_retrofit", &retrofit) && retrofit == "true") {
++            if (slot == 0) return super_partition + "_a";
++            if (slot == 1) return super_partition + "_b";
++            return super_partition + fs_mgr_get_slot_suffix();
++        }
+         return super_partition;
+     }
+     return LP_METADATA_DEFAULT_PARTITION_NAME;
+ #else
++    (void)slot;
+     // Microdroid should not use super partition at all
+     return "";
+ #endif
+diff --git a/include/fs_mgr.h b/include/fs_mgr.h
+index e66d738..8053a62 100644
+--- a/include/fs_mgr.h
++++ b/include/fs_mgr.h
+@@ -102,6 +102,8 @@ int fs_mgr_setup_verity(android::fs_mgr::FstabEntry* fstab, bool wait_for_verity
+
+ // Return the name of the super partition if it exists.
+ std::string fs_mgr_get_super_partition_name();
++// Resolve a particular metadata slot on devices with per-slot super partitions.
++std::string fs_mgr_get_super_partition_name(int slot);
+
+ // Set readonly for the block device
+ bool fs_mgr_set_blk_ro(const std::string& blockdev, bool readonly = true);
+diff --git a/liblp/builder.cpp b/liblp/builder.cpp
+index 057f2f4..f15fb50 100644
+--- a/liblp/builder.cpp
++++ b/liblp/builder.cpp
+@@ -222,6 +222,18 @@ std::unique_ptr<MetadataBuilder> MetadataBuilder::NewForUpdate(const IPartitionO
+         return nullptr;
+     }
+
++    // On retrofit DAP devices, modify the metadata so that it is suitable for being written
++    // to the target slot later. We detect retrofit DAP devices by checking the super partition
++    // name and system properties.
++    // See comments for UpdateMetadataForOtherSuper.
++    auto super_device = GetMetadataSuperBlockDevice(*metadata.get());
++    if (android::fs_mgr::GetBlockDevicePartitionName(*super_device) != "super" &&
++        IsRetrofitDynamicPartitionsDevice()) {
++        if (!UpdateMetadataForOtherSuper(metadata.get(), source_slot_number, target_slot_number)) {
++            return nullptr;
++        }
++    }
++
+     if (IPropertyFetcher::GetInstance()->GetBoolProperty("ro.virtual_ab.enabled", false)) {
+         if (always_keep_source_slot) {
+             // always_keep_source_slot implies the target build does not support snapshots.
+@@ -240,7 +252,50 @@ std::unique_ptr<MetadataBuilder> MetadataBuilder::NewForUpdate(const IPartitionO
+     return New(*metadata.get(), &opener);
+ }
+
+-MetadataBuilder::MetadataBuilder() {
++// For retrofit DAP devices, there are (conceptually) two super partitions. We'll need to translate
++// block device and group names to update their slot suffixes.
++// (On the other hand, On non-retrofit DAP devices there is only one location for metadata: the
++// super partition. update_engine will remove and resize partitions as needed.)
++bool MetadataBuilder::UpdateMetadataForOtherSuper(LpMetadata* metadata, uint32_t source_slot_number,
++                                                  uint32_t target_slot_number) {
++    // Clear partitions and extents, since they have no meaning on the target
++    // slot. We also clear groups since they are re-added during OTA.
++    metadata->partitions.clear();
++    metadata->extents.clear();
++    metadata->groups.clear();
++
++    std::string source_slot_suffix = SlotSuffixForSlotNumber(source_slot_number);
++    std::string target_slot_suffix = SlotSuffixForSlotNumber(target_slot_number);
++
++    // Translate block devices.
++    auto source_block_devices = std::move(metadata->block_devices);
++    for (const auto& source_block_device : source_block_devices) {
++        std::string partition_name =
++                android::fs_mgr::GetBlockDevicePartitionName(source_block_device);
++        std::string slot_suffix = GetPartitionSlotSuffix(partition_name);
++        if (slot_suffix.empty() || slot_suffix != source_slot_suffix) {
++            // This should never happen. It means that the source metadata
++            // refers to a target or unknown block device.
++            LERROR << "Invalid block device for slot " << source_slot_suffix << ": "
++                   << partition_name;
++            return false;
++        }
++        std::string new_name =
++                partition_name.substr(0, partition_name.size() - slot_suffix.size()) +
++                target_slot_suffix;
++
++        auto new_device = source_block_device;
++        if (!UpdateBlockDevicePartitionName(&new_device, new_name)) {
++            LERROR << "Partition name too long: " << new_name;
++            return false;
++        }
++        metadata->block_devices.emplace_back(new_device);
++    }
++
++    return true;
++}
++
++MetadataBuilder::MetadataBuilder() : auto_slot_suffixing_(false) {
+     memset(&geometry_, 0, sizeof(geometry_));
+     geometry_.magic = LP_METADATA_GEOMETRY_MAGIC;
+     geometry_.struct_size = sizeof(geometry_);
+@@ -732,7 +787,9 @@ std::vector<Interval> MetadataBuilder::PrioritizeSecondHalfOfSuper(
+     std::vector<Interval> first_half;
+     std::vector<Interval> second_half;
+     for (const auto& region : free_list) {
+-        // Note: deprioritze if not the main super partition.
++        // Note: deprioritze if not the main super partition. Even though we
++        // don't call this for retrofit devices, we will allow adding additional
++        // block devices on non-retrofit devices.
+         if (region.device_index != 0 || region.end <= midpoint) {
+             first_half.emplace_back(region);
+             continue;
+@@ -825,6 +882,9 @@ std::unique_ptr<LpMetadata> MetadataBuilder::Export() {
+     // Assign this early so the extent table can read it.
+     for (const auto& block_device : block_devices_) {
+         metadata->block_devices.emplace_back(block_device);
++        if (auto_slot_suffixing_) {
++            metadata->block_devices.back().flags |= LP_BLOCK_DEVICE_SLOT_SUFFIXED;
++        }
+     }
+
+     std::map<std::string, size_t> group_indices;
+@@ -835,6 +895,9 @@ std::unique_ptr<LpMetadata> MetadataBuilder::Export() {
+             LERROR << "Partition group name is too long: " << group->name();
+             return nullptr;
+         }
++        if (auto_slot_suffixing_ && group->name() != kDefaultGroup) {
++            out.flags |= LP_GROUP_SLOT_SUFFIXED;
++        }
+         strncpy(out.name, group->name().c_str(), sizeof(out.name));
+         out.maximum_size = group->maximum_size();
+
+@@ -866,6 +929,9 @@ std::unique_ptr<LpMetadata> MetadataBuilder::Export() {
+         part.first_extent_index = static_cast<uint32_t>(metadata->extents.size());
+         part.num_extents = static_cast<uint32_t>(partition->extents().size());
+         part.attributes = partition->attributes();
++        if (auto_slot_suffixing_) {
++            part.attributes |= LP_PARTITION_ATTR_SLOT_SUFFIXED;
++        }
+
+         auto iter = group_indices.find(partition->group_name());
+         if (iter == group_indices.end()) {
+@@ -1134,6 +1200,10 @@ bool MetadataBuilder::ImportPartition(const LpMetadata& metadata,
+     return true;
+ }
+
++void MetadataBuilder::SetAutoSlotSuffixing() {
++    auto_slot_suffixing_ = true;
++}
++
+ void MetadataBuilder::SetVirtualABDeviceFlag() {
+     RequireExpandedMetadataHeader();
+     header_.flags |= LP_HEADER_FLAG_VIRTUAL_AB_DEVICE;
+@@ -1152,6 +1222,11 @@ bool MetadataBuilder::IsABDevice() {
+     return !IPropertyFetcher::GetInstance()->GetProperty("ro.boot.slot_suffix", "").empty();
+ }
+
++bool MetadataBuilder::IsRetrofitDynamicPartitionsDevice() {
++    return IPropertyFetcher::GetInstance()->GetBoolProperty("ro.boot.dynamic_partitions_retrofit",
++                                                            false);
++}
++
+ bool MetadataBuilder::ShouldHalveSuper() const {
+     return GetBlockDevicePartitionName(0) == LP_METADATA_DEFAULT_PARTITION_NAME &&
+            !IPropertyFetcher::GetInstance()->GetBoolProperty("ro.virtual_ab.enabled", false);
+diff --git a/liblp/include/liblp/builder.h b/liblp/include/liblp/builder.h
+index 1809ef3..a60403e 100644
+--- a/liblp/include/liblp/builder.h
++++ b/liblp/include/liblp/builder.h
+@@ -219,8 +219,10 @@ class MetadataBuilder {
+
+     // This is when performing an A/B update. The source partition must be a
+     // super partition. On a normal device, the metadata for the source slot
+-    // is imported and the target slot is ignored.
+-    //
++    // is imported and the target slot is ignored. On a retrofit device, the
++    // metadata may not have the target slot's devices listed yet, in which
++    // case, it is automatically upgraded to include all available block
++    // devices.
+     // If |always_keep_source_slot| is set, on a Virtual A/B device
+     // - source slot partitions are kept.
+     // - UPDATED flag is cleared.
+@@ -338,6 +340,8 @@ class MetadataBuilder {
+     // Remove all partitions belonging to a group, then remove the group.
+     void RemoveGroupAndPartitions(std::string_view group_name);
+
++    // Set the LP_METADATA_AUTO_SLOT_SUFFIXING flag.
++    void SetAutoSlotSuffixing();
+     // Set the LP_HEADER_FLAG_VIRTUAL_AB_DEVICE flag.
+     void SetVirtualABDeviceFlag();
+     // Set or unset the LP_HEADER_FLAG_OVERLAYS_ACTIVE flag.
+@@ -391,6 +395,9 @@ class MetadataBuilder {
+     // Return true if the device is an AB device.
+     static bool IsABDevice();
+
++    // Return true if the device is retrofitting dynamic partitions.
++    static bool IsRetrofitDynamicPartitionsDevice();
++
+     // Return true if _b partitions should be prioritized at the second half of the device.
+     bool ShouldHalveSuper() const;
+
+@@ -414,6 +421,7 @@ class MetadataBuilder {
+     std::vector<std::unique_ptr<Partition>> partitions_;
+     std::vector<std::unique_ptr<PartitionGroup>> groups_;
+     std::vector<LpMetadataBlockDevice> block_devices_;
++    bool auto_slot_suffixing_;
+ };
+
+ // Read BlockDeviceInfo for a given block device. This always returns false
+diff --git a/liblp/include/liblp/metadata_format.h b/liblp/include/liblp/metadata_format.h
+index 9be023a..df11591 100644
+--- a/liblp/include/liblp/metadata_format.h
++++ b/liblp/include/liblp/metadata_format.h
+@@ -56,7 +56,7 @@ extern "C" {
+ #define LP_PARTITION_ATTR_NONE                  0x0
+ #define LP_PARTITION_ATTR_READONLY              (1 << 0)
+
+-/* This flag is historical and is no longer supported.
++/* This flag is used by retrofit dynamic partition images.
+  *
+  * If set, the partition name needs a slot suffix applied.
+  */
+@@ -316,7 +316,7 @@ typedef struct LpMetadataPartitionGroup {
+     uint64_t maximum_size;
+ } __attribute__((packed)) LpMetadataPartitionGroup;
+
+-/* This flag is historical and is no longer supported.
++/* This flag is used by retrofit dynamic partition images.
+  *
+  * If set, the group needs a slot suffix to be interpreted correctly.
+  */
+@@ -367,7 +367,7 @@ typedef struct LpMetadataBlockDevice {
+     uint32_t flags;
+ } __attribute__((packed)) LpMetadataBlockDevice;
+
+-/* This flag is historical and is no longer supported.
++/* This flag is used by retrofit dynamic partition images.
+  *
+  * If set, the block device needs a slot suffix to be interpreted
+  * correctly.
+diff --git a/liblp/io_test.cpp b/liblp/io_test.cpp
+index 1cccf63..a3f36a2 100644
+--- a/liblp/io_test.cpp
++++ b/liblp/io_test.cpp
+@@ -658,7 +658,85 @@ TEST_F(LiblpTest, FlashSparseImage) {
+     ASSERT_NE(ReadBackupMetadata(fd.get(), geometry, 0), nullptr);
+ }
+
+-TEST_F(LiblpTest, UpdateLaunchDap) {
++TEST_F(LiblpTest, AutoSlotSuffixing) {
++    unique_ptr<MetadataBuilder> builder = CreateDefaultBuilder();
++    ASSERT_NE(builder, nullptr);
++    ASSERT_TRUE(AddDefaultPartitions(builder.get()));
++    ASSERT_TRUE(builder->AddGroup("example", 0));
++    builder->SetAutoSlotSuffixing();
++
++    auto fd = CreateFakeDisk();
++    ASSERT_GE(fd, 0);
++
++    // Note: we bind the same fd to both names, since we want to make sure the
++    // exact same bits are getting read back in each test.
++    TestPartitionOpener opener({{"super_a", fd}, {"super_b", fd}},
++                               {{"super_a", kSuperInfo}, {"super_b", kSuperInfo}});
++    auto exported = builder->Export();
++    ASSERT_NE(exported, nullptr);
++    ASSERT_TRUE(FlashPartitionTable(opener, "super_a", *exported.get()));
++
++    auto metadata = ReadMetadata(opener, "super_b", 1);
++    ASSERT_NE(metadata, nullptr);
++    ASSERT_EQ(metadata->partitions.size(), static_cast<size_t>(1));
++    EXPECT_EQ(GetPartitionName(metadata->partitions[0]), "system_b");
++    ASSERT_EQ(metadata->block_devices.size(), static_cast<size_t>(1));
++    EXPECT_EQ(GetBlockDevicePartitionName(metadata->block_devices[0]), "super_b");
++    ASSERT_EQ(metadata->groups.size(), static_cast<size_t>(2));
++    EXPECT_EQ(GetPartitionGroupName(metadata->groups[0]), "default");
++    EXPECT_EQ(GetPartitionGroupName(metadata->groups[1]), "example_b");
++    EXPECT_EQ(metadata->groups[0].flags, 0);
++    EXPECT_EQ(metadata->groups[1].flags, 0);
++
++    metadata = ReadMetadata(opener, "super_a", 0);
++    ASSERT_NE(metadata, nullptr);
++    ASSERT_EQ(metadata->partitions.size(), static_cast<size_t>(1));
++    EXPECT_EQ(GetPartitionName(metadata->partitions[0]), "system_a");
++    ASSERT_EQ(metadata->block_devices.size(), static_cast<size_t>(1));
++    EXPECT_EQ(GetBlockDevicePartitionName(metadata->block_devices[0]), "super_a");
++    ASSERT_EQ(metadata->groups.size(), static_cast<size_t>(2));
++    EXPECT_EQ(GetPartitionGroupName(metadata->groups[0]), "default");
++    EXPECT_EQ(GetPartitionGroupName(metadata->groups[1]), "example_a");
++    EXPECT_EQ(metadata->groups[0].flags, 0);
++    EXPECT_EQ(metadata->groups[1].flags, 0);
++}
++
++TEST_F(LiblpTest, UpdateRetrofit) {
++    ON_CALL(*GetMockedPropertyFetcher(), GetBoolProperty("ro.boot.dynamic_partitions_retrofit", _))
++            .WillByDefault(Return(true));
++
++    unique_ptr<MetadataBuilder> builder = CreateDefaultBuilder();
++    ASSERT_NE(builder, nullptr);
++    ASSERT_TRUE(AddDefaultPartitions(builder.get()));
++    ASSERT_TRUE(builder->AddGroup("example", 0));
++    builder->SetAutoSlotSuffixing();
++
++    auto fd = CreateFakeDisk();
++    ASSERT_GE(fd, 0);
++
++    // Note: we bind the same fd to both names, since we want to make sure the
++    // exact same bits are getting read back in each test.
++    TestPartitionOpener opener({{"super_a", fd}, {"super_b", fd}},
++                               {{"super_a", kSuperInfo}, {"super_b", kSuperInfo}});
++    auto exported = builder->Export();
++    ASSERT_NE(exported, nullptr);
++    ASSERT_TRUE(FlashPartitionTable(opener, "super_a", *exported.get()));
++
++    builder = MetadataBuilder::NewForUpdate(opener, "super_a", 0, 1);
++    ASSERT_NE(builder, nullptr);
++    auto updated = builder->Export();
++    ASSERT_NE(updated, nullptr);
++    ASSERT_EQ(updated->block_devices.size(), static_cast<size_t>(1));
++    EXPECT_EQ(GetBlockDevicePartitionName(updated->block_devices[0]), "super_b");
++    ASSERT_TRUE(updated->groups.empty());
++    ASSERT_TRUE(updated->partitions.empty());
++    ASSERT_TRUE(updated->extents.empty());
++}
++
++TEST_F(LiblpTest, UpdateNonRetrofit) {
++    ON_CALL(*GetMockedPropertyFetcher(), GetBoolProperty("ro.boot.dynamic_partitions_retrofit", _))
++            .WillByDefault(Return(false));
++
+     unique_fd fd = CreateFlashedDisk();
+     ASSERT_GE(fd, 0);
+
+diff --git a/liblp/reader.cpp b/liblp/reader.cpp
+index 3467da7..bf92d93 100644
+--- a/liblp/reader.cpp
++++ b/liblp/reader.cpp
+@@ -393,6 +393,49 @@ std::unique_ptr<LpMetadata> ReadBackupMetadata(int fd, const LpMetadataGeometry&
+     return ParseMetadata(geometry, fd);
+ }
+
++namespace {
++
++bool AdjustMetadataForSlot(LpMetadata* metadata, uint32_t slot_number) {
++    std::string slot_suffix = SlotSuffixForSlotNumber(slot_number);
++    for (auto& partition : metadata->partitions) {
++        if (!(partition.attributes & LP_PARTITION_ATTR_SLOT_SUFFIXED)) {
++            continue;
++        }
++        std::string partition_name = GetPartitionName(partition) + slot_suffix;
++        if (partition_name.size() > sizeof(partition.name)) {
++            LERROR << __PRETTY_FUNCTION__ << " partition name too long: " << partition_name;
++            return false;
++        }
++        strncpy(partition.name, partition_name.c_str(), sizeof(partition.name));
++        partition.attributes &= ~LP_PARTITION_ATTR_SLOT_SUFFIXED;
++    }
++    for (auto& block_device : metadata->block_devices) {
++        if (!(block_device.flags & LP_BLOCK_DEVICE_SLOT_SUFFIXED)) {
++            continue;
++        }
++        std::string partition_name = GetBlockDevicePartitionName(block_device) + slot_suffix;
++        if (!UpdateBlockDevicePartitionName(&block_device, partition_name)) {
++            LERROR << __PRETTY_FUNCTION__ << " partition name too long: " << partition_name;
++            return false;
++        }
++        block_device.flags &= ~LP_BLOCK_DEVICE_SLOT_SUFFIXED;
++    }
++    for (auto& group : metadata->groups) {
++        if (!(group.flags & LP_GROUP_SLOT_SUFFIXED)) {
++            continue;
++        }
++        std::string group_name = GetPartitionGroupName(group) + slot_suffix;
++        if (!UpdatePartitionGroupName(&group, group_name)) {
++            LERROR << __PRETTY_FUNCTION__ << " group name too long: " << group_name;
++            return false;
++        }
++        group.flags &= ~LP_GROUP_SLOT_SUFFIXED;
++    }
++    return true;
++}
++
++}  // namespace
++
+ std::unique_ptr<LpMetadata> ReadMetadata(const IPartitionOpener& opener,
+                                          const std::string& super_partition, uint32_t slot_number) {
+     android::base::unique_fd fd = opener.Open(super_partition, O_RDONLY);
+@@ -425,6 +468,9 @@ std::unique_ptr<LpMetadata> ReadMetadata(const IPartitionOpener& opener,
+             break;
+         }
+     }
++    if (!metadata || !AdjustMetadataForSlot(metadata.get(), slot_number)) {
++        return nullptr;
++    }
+     return metadata;
+ }
+
+diff --git a/liblp/super_layout_builder_test.cpp b/liblp/super_layout_builder_test.cpp
+index 3e1b474..afda891 100644
+--- a/liblp/super_layout_builder_test.cpp
++++ b/liblp/super_layout_builder_test.cpp
+@@ -98,6 +98,21 @@ TEST(SuperImageTool, NoRetrofit) {
+     ASSERT_FALSE(tool.Open(*metadata.get()));
+ }
+
++TEST(SuperImageTool, NoRetrofit2) {
++    auto builder = MetadataBuilder::New(4_MiB, 8_KiB, 2);
++    ASSERT_NE(builder, nullptr);
++
++    Partition* p = builder->AddPartition(
++            "system_a", LP_PARTITION_ATTR_READONLY | LP_PARTITION_ATTR_SLOT_SUFFIXED);
++    ASSERT_NE(p, nullptr);
++
++    auto metadata = builder->Export();
++    ASSERT_NE(metadata, nullptr);
++
++    SuperLayoutBuilder tool;
++    ASSERT_FALSE(tool.Open(*metadata.get()));
++}
++
+ TEST(SuperImageTool, NoFixedPartitions) {
+     auto builder = MetadataBuilder::New(4_MiB, 8_KiB, 2);
+     ASSERT_NE(builder, nullptr);

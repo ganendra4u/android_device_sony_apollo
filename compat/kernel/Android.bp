@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+
+cc_library_headers {
+    name: "qti_kernel_headers",
+    vendor: true,
+    recovery_available: true,
+    export_include_dirs: ["kernel-headers", "audio-headers"],
+}
+
+cc_library_headers {
+    name: "audio_kernel_headers",
+    vendor: true,
+    export_include_dirs: ["audio-headers", "kernel-headers"],
+}

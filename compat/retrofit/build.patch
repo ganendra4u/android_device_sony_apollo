@@ -1,0 +1,236 @@
+diff --git a/core/Makefile b/core/Makefile
+index 0dba26b..829264b 100644
+--- a/core/Makefile
++++ b/core/Makefile
+@@ -6500,6 +6500,8 @@ endef
+ define dump-dynamic-partitions-info
+   $(if $(filter true,$(PRODUCT_USE_DYNAMIC_PARTITIONS)), \
+     echo "use_dynamic_partitions=true" >> $(1))
++  $(if $(filter true,$(PRODUCT_RETROFIT_DYNAMIC_PARTITIONS)), \
++    echo "dynamic_partition_retrofit=true" >> $(1))
+   echo "lpmake=$(notdir $(LPMAKE))" >> $(1)
+   $(if $(filter true,$(PRODUCT_BUILD_SUPER_PARTITION)), $(if $(BOARD_SUPER_PARTITION_SIZE), \
+     echo "build_super_partition=true" >> $(1)))
+diff --git a/core/product.mk b/core/product.mk
+index cf80127..f924d76 100644
+--- a/core/product.mk
++++ b/core/product.mk
+@@ -328,6 +328,7 @@ _product_single_value_vars += PRODUCT_SET_DEBUGFS_RESTRICTIONS
+ # PRODUCT_BUILD_SUPER_PARTITION default to the value of PRODUCT_USE_DYNAMIC_PARTITIONS.
+ _product_single_value_vars += \
+     PRODUCT_USE_DYNAMIC_PARTITIONS \
++    PRODUCT_RETROFIT_DYNAMIC_PARTITIONS \
+     PRODUCT_USE_DYNAMIC_PARTITION_SIZE \
+     PRODUCT_BUILD_SUPER_PARTITION \
+
+diff --git a/core/soong_config.mk b/core/soong_config.mk
+index d80abcc..fcfd872 100644
+--- a/core/soong_config.mk
++++ b/core/soong_config.mk
+@@ -521,6 +521,7 @@ $(call add_json_map, PartitionVarsForSoongMigrationOnlyDoNotUse)
+
+   # super image stuff
+   $(call add_json_bool, ProductUseDynamicPartitions, $(filter true,$(PRODUCT_USE_DYNAMIC_PARTITIONS)))
++  $(call add_json_bool, ProductRetrofitDynamicPartitions, $(filter true,$(PRODUCT_RETROFIT_DYNAMIC_PARTITIONS)))
+   $(call add_json_bool, ProductBuildSuperPartition, $(filter true,$(PRODUCT_BUILD_SUPER_PARTITION)))
+   $(call add_json_bool, BuildingSuperEmptyImage, $(filter true,$(BUILDING_SUPER_EMPTY_IMAGE)))
+   $(call add_json_str, BoardSuperPartitionSize, $(BOARD_SUPER_PARTITION_SIZE))
+diff --git a/core/soong_extra_config.mk b/core/soong_extra_config.mk
+index 1c0b51c..d50809b 100644
+--- a/core/soong_extra_config.mk
++++ b/core/soong_extra_config.mk
+@@ -63,6 +63,10 @@ ifdef PRODUCT_USE_DYNAMIC_PARTITIONS
+ $(call add_json_bool, UseDynamicPartitions, $(filter true,$(PRODUCT_USE_DYNAMIC_PARTITIONS)))
+ endif
+
++ifdef PRODUCT_RETROFIT_DYNAMIC_PARTITIONS
++$(call add_json_bool, RetrofitDynamicPartitions, $(filter true,$(PRODUCT_RETROFIT_DYNAMIC_PARTITIONS)))
++endif
++
+ $(call add_json_bool, DontUseVabcOta, $(filter true,$(BOARD_DONT_USE_VABC_OTA)))
+
+ $(call add_json_bool, NoBionicPageSizeMacro, $(filter true,$(PRODUCT_NO_BIONIC_PAGE_SIZE_MACRO)))
+diff --git a/core/sysprop_config.mk b/core/sysprop_config.mk
+index b1baf5e..ba7e18b 100644
+--- a/core/sysprop_config.mk
++++ b/core/sysprop_config.mk
+@@ -61,6 +61,11 @@ ADDITIONAL_VENDOR_PROPERTIES += \
+     ro.boot.dynamic_partitions=$(PRODUCT_USE_DYNAMIC_PARTITIONS)
+ endif
+
++ifdef PRODUCT_RETROFIT_DYNAMIC_PARTITIONS
++ADDITIONAL_VENDOR_PROPERTIES += \
++    ro.boot.dynamic_partitions_retrofit=$(PRODUCT_RETROFIT_DYNAMIC_PARTITIONS)
++endif
++
+ ifdef PRODUCT_SHIPPING_API_LEVEL
+ ADDITIONAL_VENDOR_PROPERTIES += \
+     ro.product.first_api_level=$(PRODUCT_SHIPPING_API_LEVEL)
+diff --git a/tools/releasetools/build_super_image.py b/tools/releasetools/build_super_image.py
+index fe3af3b..6797e7a 100755
+--- a/tools/releasetools/build_super_image.py
++++ b/tools/releasetools/build_super_image.py
+@@ -30,9 +30,11 @@ input_file: one of the following:
+       and super split images), a list of "*_image" should be paths of each
+       source images.
+
+-output_file:
+-    If a super image is built (for super_empty.img, or super.img for
++output_dir_or_file:
++    If a single super image is built (for super_empty.img, or super.img for
+     launch devices), this argument is the output file.
++    If a collection of split images are built (for retrofit devices), this
++    argument is the output directory.
+ """
+
+ from __future__ import print_function
+@@ -75,14 +77,19 @@ def BuildSuperImageFromDict(info_dict, output):
+
+   ab_update = info_dict.get("ab_update") == "true"
+   virtual_ab = info_dict.get("virtual_ab") == "true"
++  retrofit = info_dict.get("dynamic_partition_retrofit") == "true"
+   block_devices = shlex.split(info_dict.get("super_block_devices", "").strip())
+   groups = shlex.split(info_dict.get("super_partition_groups", "").strip())
+
+-  if ab_update:
++  if ab_update and retrofit:
++    cmd += ["--metadata-slots", "2"]
++  elif ab_update:
+     cmd += ["--metadata-slots", "3"]
+   else:
+     cmd += ["--metadata-slots", "2"]
+
++  if ab_update and retrofit:
++    cmd.append("--auto-slot-suffixing")
+   if virtual_ab:
+     cmd.append("--virtual-ab")
+
+@@ -90,10 +97,11 @@ def BuildSuperImageFromDict(info_dict, output):
+     size = info_dict["super_{}_device_size".format(device)]
+     cmd += ["--device", "{}:{}".format(device, size)]
+
++  append_suffix = ab_update and not retrofit
+   has_image = False
+   for group in groups:
+     group_size = info_dict["super_{}_group_size".format(group)]
+-    if ab_update:
++    if append_suffix:
+       cmd += ["--group", "{}_a:{}".format(group, group_size),
+               "--group", "{}_b:{}".format(group, group_size)]
+     else:
+@@ -107,7 +115,7 @@ def BuildSuperImageFromDict(info_dict, output):
+       if image:
+         has_image = True
+
+-      if not ab_update:
++      if not append_suffix:
+         cmd += GetArgumentsForImage(partition, group, image)
+         continue
+
+@@ -131,7 +139,11 @@ def BuildSuperImageFromDict(info_dict, output):
+
+   common.RunAndCheckOutput(cmd)
+
+-  logger.info("Done writing image %s", output)
++  if retrofit and has_image:
++    logger.info("Done writing images to directory %s", output)
++  else:
++    logger.info("Done writing image %s", output)
++
+   return True
+
+
+diff --git a/tools/releasetools/check_partition_sizes.py b/tools/releasetools/check_partition_sizes.py
+index 9a99f51..5908cc9 100644
+--- a/tools/releasetools/check_partition_sizes.py
++++ b/tools/releasetools/check_partition_sizes.py
+@@ -109,12 +109,15 @@ class DeviceType(object):
+ # Dynamic partition feature flags
+ class Dap(object):
+   NONE = 0
+-  DAP = 1
++  RDAP = 1
++  DAP = 2
+
+   @staticmethod
+   def Get(info_dict):
+     if info_dict.get("use_dynamic_partitions") != "true":
+       return Dap.NONE
++    if info_dict.get("dynamic_partition_retrofit") == "true":
++      return Dap.RDAP
+     return Dap.DAP
+
+
+@@ -177,6 +180,13 @@ class DynamicPartitionSizeChecker(object):
+       raise RuntimeError("check_partition_sizes should only be executed on "
+                          "builds with dynamic partitions enabled")
+
++    # Retrofit dynamic partitions: 1 slot per "super", 2 "super"s on the device
++    if dap == Dap.RDAP:
++      if slot != DeviceType.AB:
++        raise RuntimeError("Device with retrofit dynamic partitions must use "
++                           "regular (non-Virtual) A/B")
++      return 1
++
+     # Launch DAP: 1 super on the device
+     assert dap == Dap.DAP
+
+@@ -244,6 +254,10 @@ class DynamicPartitionSizeChecker(object):
+       max_size = Expression(
+           "BOARD_SUPER_PARTITION_SIZE{}".format(size_limit_suffix),
+           int(info_dict["super_partition_size"]) // num_slots)
++      # Retrofit DAP will build metadata as part of super image.
++      if Dap.Get(info_dict) == Dap.RDAP:
++        sum_size.CheckLe(max_size)
++        return
+
+       sum_size.CheckLt(max_size)
+       # Display a warning if group size + 1M >= super size
+@@ -257,6 +271,8 @@ class DynamicPartitionSizeChecker(object):
+
+   def Run(self):
+     self._CheckAllPartitionSizes()
++    if self.info_dict.get("dynamic_partition_retrofit") == "true":
++      self._CheckSuperPartitionSize()
+
+
+ def CheckPartitionSizes(inp):
+diff --git a/tools/releasetools/test_check_partition_sizes.py b/tools/releasetools/test_check_partition_sizes.py
+index 4e0add0..1c45e19 100644
+--- a/tools/releasetools/test_check_partition_sizes.py
++++ b/tools/releasetools/test_check_partition_sizes.py
+@@ -54,6 +54,16 @@ class CheckPartitionSizesTest(test_utils.ReleaseToolsTestCase):
+     with self.assertRaises(RuntimeError):
+       CheckPartitionSizes(self.info_dict)
+
++  def test_retrofit_dap(self):
++    self.info_dict.update(common.LoadDictionaryFromLines("""
++        dynamic_partition_retrofit=true
++        super_block_devices=system vendor
++        super_system_device_size=75
++        super_vendor_device_size=25
++        super_partition_size=100
++        """.split("\n")))
++    CheckPartitionSizes(self.info_dict)
++
+   def test_ab_partition_too_big(self):
+     self.info_dict.update(common.LoadDictionaryFromLines("""
+         system_image_size=100
+@@ -73,6 +83,17 @@ class CheckPartitionSizesTest(test_utils.ReleaseToolsTestCase):
+     with self.assertRaises(KeyError):
+       CheckPartitionSizes(self.info_dict)
+
++  def test_block_devices_not_match(self):
++    self.info_dict.update(common.LoadDictionaryFromLines("""
++        dynamic_partition_retrofit=true
++        super_block_devices=system vendor
++        super_system_device_size=80
++        super_vendor_device_size=25
++        super_partition_size=100
++        """.split("\n")))
++    with self.assertRaises(RuntimeError):
++      CheckPartitionSizes(self.info_dict)
++
+   def test_vab(self):
+     self.info_dict.update(common.LoadDictionaryFromLines("""
+         virtual_ab=true

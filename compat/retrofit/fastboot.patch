@@ -1,0 +1,93 @@
+diff --git a/fastboot/device/commands.cpp b/fastboot/device/commands.cpp
+index 3c3a3fc..92a323b 100644
+--- a/fastboot/device/commands.cpp
++++ b/fastboot/device/commands.cpp
+@@ -470,7 +470,7 @@ PartitionBuilder::PartitionBuilder(FastbootDevice* device, const std::string& pa
+     : device_(device) {
+     std::string slot_suffix = GetSuperSlotSuffix(device, partition_name);
+     slot_number_ = android::fs_mgr::SlotNumberForSlotSuffix(slot_suffix);
+-    auto super_device = FindPhysicalPartition(fs_mgr_get_super_partition_name());
++    auto super_device = FindPhysicalPartition(fs_mgr_get_super_partition_name(slot_number_));
+     if (!super_device) {
+         return;
+     }
+diff --git a/fastboot/device/utility.cpp b/fastboot/device/utility.cpp
+index 058e5db..989725e 100644
+--- a/fastboot/device/utility.cpp
++++ b/fastboot/device/utility.cpp
+@@ -52,7 +52,7 @@ bool OpenLogicalPartition(FastbootDevice* device, const std::string& partition_n
+                           PartitionHandle* handle) {
+     std::string slot_suffix = GetSuperSlotSuffix(device, partition_name);
+     uint32_t slot_number = SlotNumberForSlotSuffix(slot_suffix);
+-    auto path = FindPhysicalPartition(fs_mgr_get_super_partition_name());
++    auto path = FindPhysicalPartition(fs_mgr_get_super_partition_name(slot_number));
+     if (!path) {
+         return false;
+     }
+@@ -117,7 +117,7 @@ static const LpMetadataPartition* FindLogicalPartition(const LpMetadata& metadat
+ bool LogicalPartitionExists(FastbootDevice* device, const std::string& name, bool* is_zero_length) {
+     std::string slot_suffix = GetSuperSlotSuffix(device, name);
+     uint32_t slot_number = SlotNumberForSlotSuffix(slot_suffix);
+-    auto path = FindPhysicalPartition(fs_mgr_get_super_partition_name());
++    auto path = FindPhysicalPartition(fs_mgr_get_super_partition_name(slot_number));
+     if (!path) {
+         return false;
+     }
+@@ -164,17 +164,31 @@ std::vector<std::string> ListPartitions(FastbootDevice* device) {
+         }
+     }
+
++    // Find metadata in each super partition (on retrofit devices, there will
++    // be two).
++    std::vector<std::unique_ptr<LpMetadata>> metadata_list;
++
+     uint32_t current_slot = SlotNumberForSlotSuffix(device->GetCurrentSlot());
+-    std::string super_name = fs_mgr_get_super_partition_name();
+-    auto metadata = ReadMetadata(super_name, current_slot);
+-    if (!metadata) {
+-        return {};
++    std::string super_name = fs_mgr_get_super_partition_name(current_slot);
++    if (auto metadata = ReadMetadata(super_name, current_slot)) {
++        metadata_list.emplace_back(std::move(metadata));
++    }
++
++    uint32_t other_slot = (current_slot == 0) ? 1 : 0;
++    std::string other_super = fs_mgr_get_super_partition_name(other_slot);
++    if (super_name != other_super) {
++        if (auto metadata = ReadMetadata(other_super, other_slot)) {
++            metadata_list.emplace_back(std::move(metadata));
++        }
+     }
+
+-    for (const auto& partition : metadata->partitions) {
+-        std::string partition_name = GetPartitionName(partition);
+-        if (std::find(partitions.begin(), partitions.end(), partition_name) == partitions.end()) {
+-            partitions.emplace_back(partition_name);
++    for (const auto& metadata : metadata_list) {
++        for (const auto& partition : metadata->partitions) {
++            std::string partition_name = GetPartitionName(partition);
++            if (std::find(partitions.begin(), partitions.end(), partition_name) ==
++                partitions.end()) {
++                partitions.emplace_back(partition_name);
++            }
+         }
+     }
+     return partitions;
+diff --git a/fastboot/device/variables.cpp b/fastboot/device/variables.cpp
+index 59f2ba7..8586368 100644
+--- a/fastboot/device/variables.cpp
++++ b/fastboot/device/variables.cpp
+@@ -451,10 +451,11 @@ bool GetHardwareRevision(FastbootDevice* /* device */, const std::vector<std::st
+     return true;
+ }
+
+-bool GetSuperPartitionName(FastbootDevice* /* device */, const std::vector<std::string>& /* args */,
++bool GetSuperPartitionName(FastbootDevice* device, const std::vector<std::string>& /* args */,
+                            std::string* message) {
+-    *message = fs_mgr_get_super_partition_name();
++    uint32_t slot_number = SlotNumberForSlotSuffix(device->GetCurrentSlot());
++    *message = fs_mgr_get_super_partition_name(slot_number);
+     return true;
+ }
+
+ bool GetSnapshotUpdateStatus(FastbootDevice* device, const std::vector<std::string>& /* args */,

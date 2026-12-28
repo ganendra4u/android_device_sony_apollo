@@ -1,0 +1,9 @@
+diff --git a/generic/product/private/isolated_compute_app.te b/generic/product/private/isolated_compute_app.te
+--- a/generic/product/private/isolated_compute_app.te
++++ b/generic/product/private/isolated_compute_app.te
+@@ -4,2 +4,5 @@
++# Tama follows the platform's isolated compute restrictions.
++ifdef(`sony_tama', `', `
+ # allow isolated_compute_app to be a client of DSP HAL
+ hal_client_domain(isolated_compute_app, vendor_hal_dspmanager)
++')

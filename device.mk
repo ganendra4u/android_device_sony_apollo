@@ -14,12 +14,7 @@ TARGET_SCREEN_HEIGHT := 2160
 TARGET_SCREEN_WIDTH := 1080
 
 # Overlays
-DEVICE_PACKAGE_OVERLAYS += \
-    $(LOCAL_PATH)/overlay \
-    $(LOCAL_PATH)/overlay-lineage
-
-PRODUCT_ENFORCE_RRO_EXCLUDED_OVERLAYS += \
-    $(LOCAL_PATH)/overlay-lineage/lineage-sdk
+DEVICE_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
 
 # Screen density
 PRODUCT_AAPT_CONFIG := normal
@@ -27,10 +22,6 @@ PRODUCT_AAPT_PREF_CONFIG := xxhdpi
 
 # Inherit from tama-common
 $(call inherit-product, device/sony/tama-common/common.mk)
-
-# The 4.9 Binder driver supports freezing, but not freeze notifications. Keep
-# CameraService and its regular availability and death callbacks enabled.
-PRODUCT_RELEASE_CONFIG_MAPS += device/sony/apollo/compat/release/release_config_map.textproto
 
 # Audio
 PRODUCT_COPY_FILES += \

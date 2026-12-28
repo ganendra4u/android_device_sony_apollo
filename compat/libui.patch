@@ -1,0 +1,141 @@
+diff --git a/libs/ui/Android.bp b/libs/ui/Android.bp
+index bf298fabbf..5f805d1eb7 100644
+--- a/libs/ui/Android.bp
++++ b/libs/ui/Android.bp
+@@ -130,7 +130,10 @@ cc_library_shared {
+     cflags: [
+         "-Wall",
+         "-Werror",
+-    ],
++    ] + select(soong_config_variable("libui", "legacy_gralloc"), {
++        true: ["-DLEGACY_GRALLOC"],
++        default: [],
++    }),
+     cppflags: [
+         "-Wextra",
+     ],
+@@ -267,6 +270,10 @@ cc_library_headers {
+     name: "libui_headers",
+     export_include_dirs: ["include"],
+     vendor_available: true,
++    export_cflags: select(soong_config_variable("libui", "vendor_legacy_graphic_buffer_layout"), {
++        true: ["-DLIBUI_LEGACY_GRAPHIC_BUFFER_ON_VENDOR"],
++        default: [],
++    }),
+     target: {
+         vendor: {
+             cflags: ["-DLIBUI_IN_VNDK"],
+diff --git a/libs/ui/GraphicBuffer.cpp b/libs/ui/GraphicBuffer.cpp
+index 873b039703..3d313b8f84 100644
+--- a/libs/ui/GraphicBuffer.cpp
++++ b/libs/ui/GraphicBuffer.cpp
+@@ -31,6 +31,11 @@
+
+ namespace android {
+
++#if defined(LIBUI_VENDOR_LEGACY_GRAPHIC_BUFFER_LAYOUT) && defined(__arm__)
++// Sony's 32-bit libsomc_chokoballpal allocates this much before construction.
++static_assert(sizeof(GraphicBuffer) <= 0xa0);
++#endif
++
+ // ===========================================================================
+ // Buffer and implementation of ANativeWindowBuffer
+ // ===========================================================================
+@@ -106,7 +111,9 @@ GraphicBuffer::GraphicBuffer()
+     usage  = 0;
+     layerCount = 0;
+     handle = nullptr;
++#ifndef LIBUI_VENDOR_LEGACY_GRAPHIC_BUFFER_LAYOUT
+     mDependencyMonitor.setToken(std::to_string(mId));
++#endif
+ }
+
+ // deprecated
+@@ -158,8 +165,10 @@ GraphicBuffer::GraphicBuffer(const GraphicBufferAllocator::AllocationRequest& re
+         layerCount = request.layerCount;
+         usage = request.usage;
+         usage_deprecated = int(usage);
++#ifndef LIBUI_VENDOR_LEGACY_GRAPHIC_BUFFER_LAYOUT
+         std::string name = request.requestorName;
+         mDependencyMonitor.setToken(name.append(":").append(std::to_string(mId)));
++#endif
+     }
+ }
+
+@@ -262,7 +271,9 @@ status_t GraphicBuffer::initWithSize(uint32_t inWidth, uint32_t inHeight,
+         usage = inUsage;
+         usage_deprecated = int(usage);
+         stride = static_cast<int>(outStride);
++#ifndef LIBUI_VENDOR_LEGACY_GRAPHIC_BUFFER_LAYOUT
+         mDependencyMonitor.setToken(requestorName.append(":").append(std::to_string(mId)));
++#endif
+     }
+     return err;
+ }
+@@ -620,6 +631,7 @@ status_t GraphicBuffer::unflatten(void const*& buffer, size_t& size, int const*&
+         mBufferMapper.getTransportSize(handle, &mTransportNumFds, &mTransportNumInts);
+     }
+
++#ifndef LIBUI_VENDOR_LEGACY_GRAPHIC_BUFFER_LAYOUT
+     std::string name;
+     status_t err = mBufferMapper.getName(handle, &name);
+     if (err != NO_ERROR) {
+@@ -627,6 +639,7 @@ status_t GraphicBuffer::unflatten(void const*& buffer, size_t& size, int const*&
+     }
+
+     mDependencyMonitor.setToken(name.append(":").append(std::to_string(mId)));
++#endif
+
+     buffer = static_cast<void const*>(static_cast<uint8_t const*>(buffer) + sizeNeeded);
+     size -= sizeNeeded;
+diff --git a/libs/ui/GraphicBufferMapper.cpp b/libs/ui/GraphicBufferMapper.cpp
+index 91c760eac7..37a94bb043 100644
+--- a/libs/ui/GraphicBufferMapper.cpp
++++ b/libs/ui/GraphicBufferMapper.cpp
+@@ -54,7 +54,11 @@ using LockResult = GraphicBufferMapper::LockResult;
+ ANDROID_SINGLETON_STATIC_INSTANCE( GraphicBufferMapper )
+
+ static bool requireMapper4() {
++#ifdef LEGACY_GRALLOC
++    return false;
++#else
+     return android_get_device_api_level() >= 36 && flags::require_gralloc4_or_newer();
++#endif
+ }
+
+ void GraphicBufferMapper::preloadHal() {
+diff --git a/libs/ui/include/ui/GraphicBuffer.h b/libs/ui/include/ui/GraphicBuffer.h
+index b8d946414f..7184d28678 100644
+--- a/libs/ui/include/ui/GraphicBuffer.h
++++ b/libs/ui/include/ui/GraphicBuffer.h
+@@ -17,6 +17,10 @@
+ #ifndef ANDROID_GRAPHIC_BUFFER_H
+ #define ANDROID_GRAPHIC_BUFFER_H
+
++#if defined(LIBUI_LEGACY_GRAPHIC_BUFFER_ON_VENDOR) && defined(__ANDROID_VENDOR__)
++#define LIBUI_VENDOR_LEGACY_GRAPHIC_BUFFER_LAYOUT
++#endif
++
+ #include <stdint.h>
+ #include <sys/types.h>
+
+@@ -240,7 +244,9 @@ public:
+
+     void addDeathCallback(GraphicBufferDeathCallback deathCallback, void* context);
+
++#ifndef LIBUI_VENDOR_LEGACY_GRAPHIC_BUFFER_LAYOUT
+     DependencyMonitor& getDependencyMonitor() { return mDependencyMonitor; }
++#endif
+
+ private:
+     ~GraphicBuffer();
+@@ -309,7 +315,9 @@ private:
+     std::vector<std::pair<GraphicBufferDeathCallback, void* /*mDeathCallbackContext*/>>
+             mDeathCallbacks;
+
++#ifndef LIBUI_VENDOR_LEGACY_GRAPHIC_BUFFER_LAYOUT
+     DependencyMonitor mDependencyMonitor;
++#endif
+ };
+
+ } // namespace android

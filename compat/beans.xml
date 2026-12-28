@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <!-- Use the port branches only for projects with Calcite changes. -->
+  <project path="device/sony/apollo" name="ganendra4u/android_device_sony_apollo" remote="github" revision="aospa-calcite" />
+  <project path="device/sony/tama-common" name="ganendra4u/android_device_sony_tama-common" remote="github" revision="aospa-calcite" />
+  <project path="hardware/qcom-caf/sdm845" name="ganendra4u/android_hardware_qcom-caf_sdm845" remote="github" revision="aospa-calcite" />
+  <project path="vendor/sony/tama-common" name="ganendra4u/proprietary_vendor_sony_tama-common" remote="github" revision="aospa-calcite" />
+  <project path="vendor/sony/apollo" name="ganendra4u/proprietary_vendor_sony_apollo" remote="github" upstream="lineage-24.2" revision="c1e772ada7d31a586009de7dca5d18c6f9100fd1" />
+  <project path="kernel/sony/sdm845" name="ganendra4u/android_kernel_sony_sdm845" remote="github" upstream="lineage-24.2" revision="58dbfb14b6ae691f72dfb46ef62db46a4618fee4" />
+  <project path="hardware/sony/SonyOpenTelephony" name="ganendra4u/android_hardware_sony_SonyOpenTelephony" remote="github" upstream="lineage-24.2" revision="15e0eb0f33933a26c777d4d4212f1b7c410bd351" />
+
+  <!-- Limit the LineageOS trees to the components in prepare.sh before lunch. -->
+  <project path="device/lineage/sepolicy" name="LineageOS/android_device_lineage_sepolicy" remote="github" upstream="lineage-24.0" revision="d6071a6cf321eb14fbab96b9c2910ea5eccb5baa" />
+  <project path="hardware/google/pixel" name="LineageOS/android_hardware_google_pixel" remote="github" upstream="lineage-24.2" revision="8d1e82994d87c7be4d84aaf69e64a16d111d3bdf" />
+  <project path="hardware/lineage/interfaces" name="LineageOS/android_hardware_lineage_interfaces" remote="github" upstream="lineage-24.0" revision="17defbdde35213d2fe2cb64815b128b0b690b10f" />
+  <project path="hardware/qcom-caf/common" name="LineageOS/android_hardware_qcom-caf_common" remote="github" upstream="lineage-24.0" revision="9ef87ff96333c013cd9376e43477685397e926f6" />
+  <project path="vendor/qcom/opensource/audio-hal/st-hal" name="LineageOS/android_vendor_qcom_opensource_audio-hal_st-hal" remote="github" upstream="lineage-24.0" revision="943789d6972cc2e05b9e26afbb21cd53253784d7" />
+  <project path="vendor/qcom/opensource/display" name="LineageOS/android_vendor_qcom_opensource_display" remote="github" upstream="lineage-24.0" revision="daf2f716b14c8c60a097a4e86fab99ebafc40573" />
+  <project path="external/tinyxml" name="platform/external/tinyxml" remote="clo-la" upstream="refs/tags/LA.UM.8.3.r1-08800-sdm845.0" revision="dfe25f6512e98e1cc56dad424fd76228fde9ab29" />
+</manifest>

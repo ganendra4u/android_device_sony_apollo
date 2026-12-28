@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Prepare Apollo's init/vold support during early product configuration."""
+"""Prepare Apollo's init/vold support before lunch or check it read-only."""
 
 import argparse
 import fcntl
@@ -48,9 +48,9 @@ def prepare(mode):
         sys.exit("Apollo: inconsistent fscrypt v1 sources.")
     apply("--check", *pending)
     if mode == "check":
-        sys.exit("Apollo: fscrypt v1 support is missing. Re-select the Apollo product.")
+        sys.exit("Apollo: run bash device/sony/apollo/compat/fbe/platform.sh restore before lunch.")
     if mode == "preflight":
-        print("Apollo: compatible sources; Apollo product configuration will prepare FBE v1.")
+        print("Apollo: compatible sources; run platform.sh restore before lunch.")
         return
 
     apply(*pending)
