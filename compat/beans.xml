@@ -9,6 +9,9 @@
   <project path="kernel/sony/sdm845" name="ganendra4u/android_kernel_sony_sdm845" remote="github" upstream="lineage-24.2" revision="58dbfb14b6ae691f72dfb46ef62db46a4618fee4" />
   <project path="hardware/sony/SonyOpenTelephony" name="ganendra4u/android_hardware_sony_SonyOpenTelephony" remote="github" upstream="lineage-24.2" revision="15e0eb0f33933a26c777d4d4212f1b7c410bd351" />
 
+  <!-- The default Qualcomm vendor policy excludes SDM845. -->
+  <project path="device/qcom/sepolicy_vndr/legacy-um" name="LineageOS/android_device_qcom_sepolicy_vndr" remote="github" upstream="lineage-24.0-legacy-um" revision="a505e31fda81ac3c619f18595d0d2ccc97657b58" />
+
   <!-- Limit the LineageOS trees to the components in prepare.sh before lunch. -->
   <project path="device/lineage/sepolicy" name="LineageOS/android_device_lineage_sepolicy" remote="github" upstream="lineage-24.0" revision="d6071a6cf321eb14fbab96b9c2910ea5eccb5baa" />
   <project path="hardware/google/pixel" name="LineageOS/android_hardware_google_pixel" remote="github" upstream="lineage-24.2" revision="8d1e82994d87c7be4d84aaf69e64a16d111d3bdf" />
