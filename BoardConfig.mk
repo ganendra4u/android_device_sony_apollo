@@ -16,7 +16,11 @@ TARGET_SCREEN_DENSITY := 480
 TARGET_KERNEL_CONFIG := tama_apollo_dcm_defconfig
 TARGET_KERNEL_APPEND_DTB := true
 APOLLO_KERNEL_COMPAT := $(DEVICE_PATH)/compat/kernel
-ifneq ($(words $(wildcard $(APOLLO_KERNEL_COMPAT)/kernel-headers/linux/rmnet_data.h $(APOLLO_KERNEL_COMPAT)/audio-headers/sound/lsm_params.h)),2)
+ifneq ($(words $(wildcard \
+    $(APOLLO_KERNEL_COMPAT)/kernel-headers/linux/rmnet_data.h \
+    $(APOLLO_KERNEL_COMPAT)/kernel-headers/scsi/ufs/ioctl.h \
+    $(APOLLO_KERNEL_COMPAT)/kernel-headers/scsi/ufs/ufs.h \
+    $(APOLLO_KERNEL_COMPAT)/audio-headers/sound/lsm_params.h)),4)
     $(error Apollo kernel headers are missing. Run bash $(APOLLO_KERNEL_COMPAT)/prepare-headers.sh before lunch)
 endif
 

@@ -18,6 +18,7 @@ headers=(
     linux/{msm_mdp,msm_mdp_ext,msm_rmnet,msm_rotator,rmnet_data,rmnet_ipa_fd_ioctl}.h
     linux/{v4l2-common,v4l2-controls,videodev2}.h
     media/{msm_media_info,msm_sde_rotator,msm_vidc}.h
+    scsi/ufs/{ioctl,ufs}.h
     sound/{asound,compress_offload,compress_params}.h
     video/msm_hdmi_modes.h
 )
